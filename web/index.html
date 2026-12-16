@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FoilSim-RS · Interactive Airfoil Wind Tunnel</title>
+  <meta name="description" content="An animated airfoil wind-tunnel simulator: panel-method aerodynamics in Rust, compiled to WebAssembly.">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <svg class="logo" viewBox="0 0 64 40" aria-hidden="true">
+          <defs>
+            <linearGradient id="wingGrad" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0" stop-color="#7ee0ff"/>
+              <stop offset="1" stop-color="#ff9f43"/>
+            </linearGradient>
+          </defs>
+          <path d="M2 22 C 14 8, 40 6, 62 12 C 44 14, 24 20, 2 26 Z" fill="url(#wingGrad)"/>
+          <path d="M2 26 C 26 24, 46 24, 60 20" fill="none" stroke="#9be7ff" stroke-width="1.2" opacity=".7"/>
+        </svg>
+        <div class="brand-text">
+          <h1>FoilSim<span>-RS</span></h1>
+          <p>Interactive airfoil wind tunnel · Rust → WebAssembly</p>
+        </div>
+      </div>
+      <div class="top-actions">
+        <div class="seg small" id="unit-toggle" role="group" aria-label="Units">
+          <button data-units="si" class="active">Metric</button>
+          <button data-units="imperial">Imperial</button>
+        </div>
+        <button class="btn danger" id="reset" title="Reset every input to defaults">Reset</button>
+      </div>
+    </header>
+
+    <main class="grid">
+      <!-- ============================= STAGE ============================= -->
+      <section class="card stage-card">
+        <div class="card-head">
+          <div class="seg" id="view-modes" role="group" aria-label="View mode">
+            <button data-view="particles" class="active">Particles</button>
+            <button data-view="streamlines">Streamlines</button>
+            <button data-view="pressure">Pressure</button>
+            <button data-view="geometry">Geometry</button>
+          </div>
+          <div class="alpha-badge">α <span id="alpha-badge">4.0°</span></div>
+        </div>
+        <div class="stage-wrap">
+          <canvas id="stage"></canvas>
+          <div class="probe-chip" id="probe-chip" hidden></div>
+          <div class="stage-hint" id="stage-hint">Click or drag on the flow to probe it</div>
+        </div>
+        <div class="stage-foot">
+          <div class="legend">
+            <span><i class="swatch slow"></i>slow</span>
+            <span><i class="swatch fast"></i>fast</span>
+          </div>
+          <span class="status" id="status-line">solver ready</span>
+        </div>
+      </section>
+
+      <!-- =========================== CONTROLS =========================== -->
+      <aside class="card controls-card">
+        <nav class="tabs" id="control-tabs" role="tablist">
+          <button data-tab="shape" class="active">Shape</button>
+          <button data-tab="flight">Flight</button>
+          <button data-tab="size">Size</button>
+          <button data-tab="analysis">Analysis</button>
+        </nav>
+
+        <div class="tab-body" data-panel="shape">
+          <div class="field">
+            <label class="field-label" for="shape">Cross-section</label>
+            <select id="shape">
+              <option value="0">Airfoil (NACA)</option>
+              <option value="1">Ellipse</option>
+              <option value="2">Flat plate</option>
+              <option value="3">Cylinder</option>
+            </select>
+          </div>
+
+          <div class="chips" id="shape-presets">
+            <button data-preset="symmetric">Symmetric</button>
+            <button data-preset="flat-bottom">Flat bottom</button>
+            <button data-preset="cambered">High camber</button>
+            <button data-preset="flat">Flat plate</button>
+            <button data-preset="ellipse">Ellipse</button>
+            <button data-preset="cylinder">Cylinder</button>
+          </div>
+
+          <div class="field" id="camber-ctl">
+            <label class="field-label" for="camber">Camber <output id="camber-out">2.0%</output></label>
+            <input type="range" id="camber" min="0" max="15" step="0.5" value="2">
+          </div>
+
+          <div class="field" id="thickness-ctl">
+            <label class="field-label" for="thickness">Thickness <output id="thickness-out">12.0%</output></label>
+            <input type="range" id="thickness" min="4" max="30" step="0.5" value="12">
+          </div>
+
+          <div class="field">
+            <label class="field-label" for="alpha">Angle of attack <output id="alpha-out">4.0°</output></label>
+            <input type="range" id="alpha" min="-15" max="15" step="0.5" value="4">
+          </div>
+
+          <div class="field" id="spin-ctl" hidden>
+            <label class="field-label" for="spin">Spin rate <output id="spin-out">1500 rpm</output></label>
+            <input type="range" id="spin" min="0" max="6000" step="50" value="1500">
+          </div>
+        </div>
+
+        <div class="tab-body" data-panel="flight" hidden>
+          <div class="field">
+            <label class="field-label" for="planet">Medium</label>
+            <select id="planet">
+              <option value="0">Earth</option>
+              <option value="1">Mars</option>
+              <option value="2">Water</option>
+              <option value="3">Custom fluid</option>
+            </select>
+          </div>
+          <div class="field">
+            <label class="field-label" for="speed">Airspeed <output id="speed-out">30 m/s</output></label>
+            <input type="range" id="speed" min="1" max="150" step="1" value="30">
+          </div>
+          <div class="field">
+            <label class="field-label" for="altitude">Altitude <output id="altitude-out">1000 m</output></label>
+            <input type="range" id="altitude" min="0" max="20000" step="100" value="1000">
+          </div>
+          <div class="stat-grid">
+            <div class="stat"><span>Density</span><b id="atm-rho">–</b></div>
+            <div class="stat"><span>Temperature</span><b id="atm-temp">–</b></div>
+            <div class="stat"><span>Pressure</span><b id="atm-press">–</b></div>
+            <div class="stat"><span>Viscosity</span><b id="atm-mu">–</b></div>
+            <div class="stat"><span>Sound speed</span><b id="atm-sound">–</b></div>
+            <div class="stat"><span>Dynamic q</span><b id="atm-q">–</b></div>
+          </div>
+        </div>
+
+        <div class="tab-body" data-panel="size" hidden>
+          <div class="field">
+            <label class="field-label" for="chord">Chord <output id="chord-out">1.00 m</output></label>
+            <input type="range" id="chord" min="0.2" max="3" step="0.05" value="1">
+          </div>
+          <div class="field">
+            <label class="field-label" for="span">Span <output id="span-out">6.0 m</output></label>
+            <input type="range" id="span" min="0.5" max="20" step="0.5" value="6">
+          </div>
+          <div class="stat-grid">
+            <div class="stat"><span>Wing area</span><b id="out-area">–</b></div>
+            <div class="stat"><span>Aspect ratio</span><b id="out-ar">–</b></div>
+            <div class="stat"><span>Reynolds</span><b id="out-re-size">–</b></div>
+            <div class="stat"><span>Stall angle</span><b id="out-stall-size">–</b></div>
+          </div>
+          <p class="note">Aspect ratio = span / chord. Higher AR gives less induced drag but a lower 3D lift slope.</p>
+        </div>
+
+        <div class="tab-body" data-panel="analysis" hidden>
+          <div class="switch-list">
+            <label class="switch"><input type="checkbox" id="flag-stall" checked><span>Stall model</span></label>
+            <label class="switch"><input type="checkbox" id="flag-aspect" checked><span>Aspect-ratio lift correction</span></label>
+            <label class="switch"><input type="checkbox" id="flag-induced" checked><span>Induced drag</span></label>
+            <label class="switch"><input type="checkbox" id="flag-reynolds" checked><span>Reynolds drag correction</span></label>
+            <label class="switch"><input type="checkbox" id="flag-compress" checked><span>Compressibility (Mach)</span></label>
+          </div>
+          <p class="note">Lift comes from an inviscid source/vortex panel method with a Kutta condition; viscous drag, stall and 3D effects are applied on top.</p>
+        </div>
+      </aside>
+
+      <!-- ============================ OUTPUT ============================ -->
+      <section class="card output-card">
+        <div class="card-head">
+          <div class="seg" id="plot-modes" role="group" aria-label="Plot">
+            <button data-plot="cp" class="active">Pressure Cp</button>
+            <button data-plot="cl">Cl – α</button>
+            <button data-plot="polar">Drag polar</button>
+          </div>
+          <div class="head-actions">
+            <span class="muted" id="plot-note">upper vs lower surface</span>
+            <button class="btn ghost" id="export-csv" title="Download the surface pressure data">CSV</button>
+          </div>
+        </div>
+        <canvas id="plot"></canvas>
+      </section>
+
+      <!-- =========================== READOUTS =========================== -->
+      <aside class="card readouts-card">
+        <div class="big-readouts">
+          <div class="big">
+            <span class="big-label">Lift coeff · Cl</span>
+            <b class="big-value" id="out-cl">0.000</b>
+          </div>
+          <div class="big">
+            <span class="big-label">Drag coeff · Cd</span>
+            <b class="big-value" id="out-cd">0.0000</b>
+          </div>
+        </div>
+
+        <div class="gauges">
+          <div class="gauge">
+            <div class="gauge-head"><span>Lift</span><b id="out-lift">0 N</b></div>
+            <div class="bar"><i id="gauge-lift"></i></div>
+          </div>
+          <div class="gauge">
+            <div class="gauge-head"><span>Drag</span><b id="out-drag">0 N</b></div>
+            <div class="bar drag"><i id="gauge-drag"></i></div>
+          </div>
+        </div>
+
+        <div class="stat-grid compact">
+          <div class="stat"><span>L / D</span><b id="out-ld">–</b></div>
+          <div class="stat"><span>Reynolds</span><b id="out-re">–</b></div>
+          <div class="stat"><span>Mach</span><b id="out-mach">–</b></div>
+          <div class="stat"><span>Stall angle</span><b id="out-stall">–</b></div>
+          <div class="stat"><span>Moment Cm</span><b id="out-cm">–</b></div>
+          <div class="stat"><span>2D Cl</span><b id="out-cl2d">–</b></div>
+        </div>
+      </aside>
+    </main>
+
+    <footer class="foot">
+      <span>FoilSim-RS · panel-method aerodynamics in Rust, rendered with WebAssembly + Canvas</span>
+      <span class="muted">Educational model inspired by NASA FoilSim</span>
+    </footer>
+  </div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,12 @@
+[package]
+name = "foilsim-cli"
+version = "0.1.0"
+edition = "2021"
+description = "Native CLI + static server for FoilSim-RS"
+
+[[bin]]
+name = "foilsim"
+path = "src/main.rs"
+
+[dependencies]
+foilsim-core = { path = "../foilsim-core" }

@@ -1,0 +1,12 @@
+[package]
+name = "foilsim-wasm"
+version = "0.1.0"
+edition = "2021"
+description = "WebAssembly front end for the FoilSim-RS simulation core"
+
+[lib]
+name = "foilsim_wasm"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+foilsim-core = { path = "../foilsim-core" }

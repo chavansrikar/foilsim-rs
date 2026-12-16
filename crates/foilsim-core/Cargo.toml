@@ -1,0 +1,10 @@
+[package]
+name = "foilsim-core"
+version = "0.1.0"
+edition = "2021"
+description = "Airfoil aerodynamics simulation core (panel method, atmosphere, aero corrections)"
+
+[lib]
+name = "foilsim_core"
+
+[dependencies]
